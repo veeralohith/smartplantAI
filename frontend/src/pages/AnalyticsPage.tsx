@@ -200,6 +200,29 @@ export default function AnalyticsPage() {
           {intensity.data?.explanation && <div className="small dim" style={{ marginTop: 8 }}>{intensity.data.explanation}</div>}
         </Card>
 
+        <Card title="Occupancy efficiency (PRD §36)" sub="Low occupancy + high energy = waste">
+          {intensity.data?.occupancy ? (
+            intensity.data.occupancy.days?.length ? (
+              <>
+                {intensity.data.occupancy.days.map((d: any) => (
+                  <div key={d.date} className="notice warn" style={{ marginBottom: 8 }}>
+                    <div>
+                      <b>{new Date(d.date + 'T00:00').toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })}</b>
+                      {' — at '}<b>{d.occupancy_pct}% occupancy</b>, the facility consumed{' '}
+                      <b>{Math.round(d.energy_ratio_vs_normal * 100)}%</b> of its normal consumption
+                      ({d.energy_kwh} kWh vs {d.normal_energy_kwh} kWh typical).
+                      <div className="small dim">Equipment may have been left running during the low-occupancy period.</div>
+                    </div>
+                  </div>
+                ))}
+                <div className="small dim">{intensity.data.occupancy.note}</div>
+              </>
+            ) : (
+              <div className="small muted">No low-occupancy/high-energy weekdays detected in the period.</div>
+            )
+          ) : <Loader />}
+        </Card>
+
         <Card title="Peak & base load">
           {peak.data?.peak_kw ? (
             <div style={{ marginBottom: 14 }}>

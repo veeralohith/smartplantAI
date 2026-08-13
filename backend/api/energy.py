@@ -267,8 +267,12 @@ def intensity(facility_id: int, days: int = Query(default=60, ge=14, le=730),
     ctx = da.load_context_series(db, facility_id, days=days)
     if len(series) == 0:
         return {"metrics": [], "trend": "stable", "explanation": "no data"}
-    return eff.energy_intensity(series, production_units=ctx.get("production_units"),
-                                area_sqm=facility.area_sqm, employees=facility.employees)
+    out = eff.energy_intensity(series, production_units=ctx.get("production_units"),
+                               area_sqm=facility.area_sqm, employees=facility.employees)
+    occ = ctx.get("occupancy_pct")
+    if occ is not None and len(occ):
+        out["occupancy"] = eff.occupancy_analysis(series, occ)
+    return out
 
 
 @router.get("/live")

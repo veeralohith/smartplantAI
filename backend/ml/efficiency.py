@@ -174,6 +174,48 @@ def energy_intensity(
     return out
 
 
+def occupancy_analysis(series: pd.Series, occupancy: pd.Series) -> dict:
+    """Low-occupancy + high-energy days (PRD §36).
+
+    Flags *weekdays* where occupancy is below 40% of typical but consumption
+    is still >= 25% of the same-weekday median — e.g. a holiday with HVAC left
+    on. Returns the flagged days with the measured occupancy/energy ratio.
+    """
+    if occupancy is None or len(occupancy) == 0:
+        return {"days": [], "count": 0, "note": "no occupancy data"}
+    daily_e = series.resample("D").sum().rename("energy")
+    daily_o = occupancy.resample("D").mean().rename("occ")
+    df = pd.concat([daily_e, daily_o], axis=1).dropna()
+    if len(df) < 14:
+        return {"days": [], "count": 0, "note": "need ≥14 days with occupancy data"}
+    df["dow"] = df.index.weekday
+    dow_energy = df.groupby("dow")["energy"].transform("median")
+    dow_occ = df.groupby("dow")["occ"].transform("median")
+    flagged = []
+    for idx, row in df.iterrows():
+        if row["dow"] >= 5:  # weekends handled by weekend-waste detection
+            continue
+        typical_occ = float(dow_occ.loc[idx])
+        if typical_occ <= 0 or row["occ"] >= 0.5 * typical_occ:
+            continue
+        normal = float(dow_energy.loc[idx])
+        if normal <= 0:
+            continue
+        ratio = float(row["energy"] / normal)
+        if ratio >= 0.25:
+            flagged.append({
+                "date": idx.date().isoformat(),
+                "occupancy_pct": round(float(row["occ"]), 0),
+                "typical_occupancy_pct": round(typical_occ, 0),
+                "energy_kwh": round(float(row["energy"]), 0),
+                "normal_energy_kwh": round(normal, 0),
+                "energy_ratio_vs_normal": round(ratio, 2),
+            })
+    flagged.sort(key=lambda d: -d["energy_ratio_vs_normal"])
+    return {"days": flagged, "count": len(flagged),
+            "note": "weekday with occupancy below half its typical level but consumption >=25% of its weekday median"}
+
+
 def correlation(features: pd.DataFrame, target: pd.Series) -> list[dict]:
     """Pearson correlation of contextual features vs energy (PRD §35–36)."""
     out = []

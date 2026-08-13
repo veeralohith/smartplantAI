@@ -42,7 +42,8 @@ EQUIPMENT_SPECS = [
 
 
 def _is_holiday(d: datetime, holiday_days_ago: list[int], end: datetime) -> bool:
-    return any((end - d).days in holiday_days_ago for _ in [0])
+    # Date-based comparison so holidays align with calendar days regardless of hour.
+    return (end.date() - d.date()).days in holiday_days_ago
 
 
 def _hourly_occupancy(d: datetime, end: datetime, rng: np.random.Generator) -> float:
@@ -50,7 +51,7 @@ def _hourly_occupancy(d: datetime, end: datetime, rng: np.random.Generator) -> f
     h = d.hour
     dow = d.weekday()
     days_ago = (end.date() - d.date()).days
-    if _is_holiday(d, [5, 47, 83], end):
+    if _is_holiday(d, HOLIDAY_DAYS_AGO, end):
         return round(float(rng.normal(0.05, 0.02)), 3)
     if dow == 6:
         return round(float(rng.normal(0.08, 0.03)), 3)
@@ -67,11 +68,16 @@ def _hourly_occupancy(d: datetime, end: datetime, rng: np.random.Generator) -> f
     return round(float(rng.normal(0.03, 0.015)), 3)
 
 
+# Weekday holidays (days before `end`) — Thu, Fri, Thu so low-occupancy days
+# fall on working days where the waste is visible.
+HOLIDAY_DAYS_AGO = [7, 48, 84]
+
+
 def _hourly_production(d: datetime, end: datetime, rng: np.random.Generator) -> float:
     """Production factor 0..1 (fraction of max throughput) for an hour."""
     h = d.hour
     dow = d.weekday()
-    if _is_holiday(d, [5, 47, 83], end):
+    if _is_holiday(d, HOLIDAY_DAYS_AGO, end):
         return 0.0
     if dow == 6:
         return 0.0
@@ -139,14 +145,14 @@ def _equipment_power(
         return round(1.3 + 0.4 * rng.random(), 2)
 
     if name == "Office Equipment":
-        if 8 <= h < 19 and dow < 6 and not _is_holiday(d, [5, 47, 83], end):
+        if 8 <= h < 19 and dow < 6 and not _is_holiday(d, HOLIDAY_DAYS_AGO, end):
             return round(0.8 + 4.2 * occ * base_noise(0.05), 2)
         return round(0.6 + 0.3 * rng.random(), 2)
 
     if name in ("HVAC-01", "HVAC-02"):
         cooling = max(0.0, temp_c - 21.0)
         factor = (cooling / 14.0) ** 1.15
-        scheduled = (7 <= h < 19) and dow < 6 and not _is_holiday(d, [5, 47, 83], end)
+        scheduled = (7 <= h < 19) and dow < 6 and not _is_holiday(d, HOLIDAY_DAYS_AGO, end)
         heatwave = any(8 <= days_ago <= 14 or 33 <= days_ago <= 39 for _ in [0])
         # S3: weekend waste — HVAC-01 runs on some Sundays (computed from the
         # actual calendar so the offsets always land on a Sunday).
@@ -154,7 +160,7 @@ def _equipment_power(
         # Heatwave: extended runtime until 22:00 only on the hottest evenings
         extended = days_ago in (10, 11, 12, 35, 36, 37) and (19 <= h < 22) and dow < 6
         # S5: holiday (5 days ago) with HVAC left on
-        holiday_waste = name == "HVAC-01" and _is_holiday(d, [5], end) and 8 <= h < 18
+        holiday_waste = name == "HVAC-01" and _is_holiday(d, [HOLIDAY_DAYS_AGO[0]], end) and 8 <= h < 18
         on = scheduled or weekend_waste or extended or holiday_waste
         if not on:
             standby = 0.5 if name == "HVAC-01" else 0.3

@@ -74,6 +74,30 @@ def test_energy_intensity_units():
     assert metrics["energy_intensity_kwh_per_unit"]["value"] > 0
 
 
+def test_occupancy_analysis_flags_low_occupancy_high_energy():
+    s = make_series(days=21)
+    occ = pd.Series(60.0, index=s.index)  # typical weekday occupancy
+    occ[s.index.weekday >= 5] = 8.0
+    # One Thursday: occupancy collapses to 5% but consumption stays at weekday level
+    thu = s.index[s.index.weekday == 3][-1].normalize()
+    occ.loc[thu:thu + pd.Timedelta(hours=23)] = 5.0
+    s.loc[thu:thu + pd.Timedelta(hours=23)] = s.loc[thu - pd.Timedelta(days=7):thu - pd.Timedelta(days=7) + pd.Timedelta(hours=23)].values
+    out = eff.occupancy_analysis(s, occ)
+    days = {d["date"] for d in out["days"]}
+    assert thu.date().isoformat() in days
+    flagged = [d for d in out["days"] if d["date"] == thu.date().isoformat()][0]
+    assert flagged["occupancy_pct"] < 15
+    assert flagged["energy_ratio_vs_normal"] > 0.5
+
+
+def test_occupancy_analysis_no_flags_for_normal_days():
+    s = make_series(days=21)
+    occ = pd.Series(60.0, index=s.index)
+    occ[s.index.weekday >= 5] = 8.0
+    out = eff.occupancy_analysis(s, occ)
+    assert out["count"] == 0
+
+
 def test_correlation():
     s = make_series()
     temp = pd.Series(30 + np.arange(len(s)) / len(s) * 10, index=s.index)
